@@ -1,0 +1,199 @@
+use ndarray::{Array, Array4};
+use opencv::prelude::*;
+use opencv::{core, imgproc};
+
+pub struct BBox {
+    pub x1: f32,
+    pub y1: f32,
+    pub x2: f32,
+    pub y2: f32,
+    pub class_id: usize,
+    pub confidence: f32,
+}
+
+pub fn mat_to_ndarray(frame: &Mat) -> Array<f32, ndarray::Dim<[usize; 4]>> {
+    let mut resized = Mat::default();
+    imgproc::resize(
+        frame,
+        &mut resized,
+        core::Size {
+            width: 640,
+            height: 640,
+        },
+        0.0,
+        0.0,
+        imgproc::INTER_LINEAR,
+    )
+    .unwrap();
+
+    let rows = resized.rows() as usize;
+    let cols = resized.cols() as usize;
+
+    let mut input = Array::zeros((1, 3, rows, cols));
+    for y in 0..rows {
+        for x in 0..cols {
+            let pixel = resized.at_2d::<core::Vec3b>(y as i32, x as i32).unwrap();
+            let b = pixel[0] as f32 / 255.0;
+            let g = pixel[1] as f32 / 255.0;
+            let r = pixel[2] as f32 / 255.0;
+            input[[0, 0, y, x]] = r;
+            input[[0, 1, y, x]] = g;
+            input[[0, 2, y, x]] = b;
+        }
+    }
+
+    input
+}
+
+pub fn mat_to_ndarray2(frame: &Mat) -> Array<f32, ndarray::Dim<[usize; 4]>> {
+    let mut resized = Mat::default();
+    imgproc::resize(
+        frame,
+        &mut resized,
+        core::Size {
+            width: 640,
+            height: 640,
+        },
+        0.0,
+        0.0,
+        imgproc::INTER_LINEAR,
+    )
+    .unwrap();
+
+    let rows = resized.rows() as usize;
+    let cols = resized.cols() as usize;
+
+    let data = resized.data_bytes().unwrap();
+
+    let mut input = Array::zeros((1, 3, rows, cols));
+    for y in 0..rows {
+        for x in 0..cols {
+            let idx = (y * cols + x) * 3;
+            let b = data[idx] as f32 / 255.0;
+            let g = data[idx + 1] as f32 / 255.0;
+            let r = data[idx + 2] as f32 / 255.0;
+
+            input[[0, 0, y, x]] = r;
+            input[[0, 1, y, x]] = g;
+            input[[0, 2, y, x]] = b;
+        }
+    }
+
+    input
+}
+pub fn mat_to_ndarray3(frame: &Mat) -> Array<f32, ndarray::Dim<[usize; 4]>> {
+    let mut resized = Mat::default();
+    imgproc::resize(
+        frame,
+        &mut resized,
+        core::Size {
+            width: 640,
+            height: 640,
+        },
+        0.0,
+        0.0,
+        imgproc::INTER_LINEAR,
+    )
+    .unwrap();
+
+    let rows = resized.rows() as usize;
+    let cols = resized.cols() as usize;
+
+    // Берём байтовый буфер
+    let data = resized.data_bytes().unwrap();
+
+    let mut input = Array::zeros((1, 3, rows, cols));
+
+    for (i, chunk) in data.chunks_exact(3).enumerate() {
+        let y = i / cols;
+        let x = i % cols;
+
+        let b = chunk[0] as f32 / 255.0;
+        let g = chunk[1] as f32 / 255.0;
+        let r = chunk[2] as f32 / 255.0;
+
+        input[[0, 0, y, x]] = r;
+        input[[0, 1, y, x]] = g;
+        input[[0, 2, y, x]] = b;
+    }
+
+    input
+}
+
+pub fn mat_to_ndarray4(frame: &Mat) -> Array<f32, ndarray::Dim<[usize; 4]>> {
+    // 1) resize -> 640x640
+    let mut resized = Mat::default();
+    imgproc::resize(
+        frame,
+        &mut resized,
+        core::Size { width: 640, height: 640 },
+        0.0,
+        0.0,
+        imgproc::INTER_LINEAR,
+    ).unwrap();
+
+    // 2) BGR -> RGB
+    let mut rgb = Mat::default();
+    imgproc::cvt_color(&resized, &mut rgb, imgproc::COLOR_BGR2RGB, 0).unwrap();
+
+    // 3) uint8 -> float32 и нормализация /255
+    let mut rgb_float = Mat::default();
+    rgb.convert_to(&mut rgb_float, core::CV_32F, 1.0 / 255.0, 0.0).unwrap();
+
+    // 4) берем буфер как &[Vec3f] — правильно для CV_32FC3
+    //    (data_typed::<f32>() не годится для 3-канального Mat)
+    let vec3s = rgb_float.data_typed::<core::Vec3f>()
+        .expect("data_typed::<Vec3f>() failed — unexpected Mat type");
+
+    let rows = rgb_float.rows() as usize;
+    let cols = rgb_float.cols() as usize;
+    let num_pixels = rows * cols;
+
+    // 5) создаём выходной буфер в формате NCHW сразу
+    let mut out = vec![0f32; 1 * 3 * num_pixels];
+
+    // Заполняем: для пикселя i (row-major H*W) тройка vec3s[i] = [R,G,B]
+    // нужный индекс в NCHW: channel * (H*W) + i
+    for (i, v) in vec3s.iter().enumerate() {
+        out[0 * num_pixels + i] = v[0]; // R
+        out[1 * num_pixels + i] = v[1]; // G
+        out[2 * num_pixels + i] = v[2]; // B
+    }
+
+    Array4::from_shape_vec((1, 3, rows, cols), out).unwrap()
+}
+
+pub fn draw_bboxes(frame: &mut Mat, bboxes: &[BBox], labels: &[&str]) -> opencv::Result<()> {
+    for bbox in bboxes {
+        let rect = core::Rect {
+            x: bbox.x1 as i32,
+            y: bbox.y1 as i32,
+            width: (bbox.x2 - bbox.x1) as i32,
+            height: (bbox.y2 - bbox.y1) as i32,
+        };
+
+        imgproc::rectangle(
+            frame,
+            rect,
+            core::Scalar::new(0.0, 255.0, 0.0, 0.0),
+            1,
+            opencv::imgproc::LINE_8,
+            0,
+        )?;
+
+        let label = format!("{} -> {:.2}", labels[bbox.class_id], bbox.confidence);
+        imgproc::put_text(
+            frame,
+            &label,
+            core::Point::new(rect.x, rect.y - 5),
+            imgproc::FONT_HERSHEY_SIMPLEX,
+            0.5,
+            core::Scalar::new(0.0, 255.0, 0.0, 0.0),
+            1,
+            imgproc::LINE_AA,
+            false,
+        )?;
+    }
+
+    Ok(())
+}
