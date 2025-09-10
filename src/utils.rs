@@ -1,6 +1,7 @@
 use ndarray::{Array, Array4};
 use opencv::prelude::*;
 use opencv::{core, imgproc};
+use opencv::core::Rect;
 
 pub struct BBox {
     pub x1: f32,
@@ -120,13 +121,13 @@ pub fn mat_to_ndarray3(frame: &Mat) -> Array<f32, ndarray::Dim<[usize; 4]>> {
     input
 }
 
-pub fn mat_to_ndarray4(frame: &Mat) -> Array<f32, ndarray::Dim<[usize; 4]>> {
+pub fn mat_to_ndarray4(frame: &Mat, width: i32, height: i32) -> Array<f32, ndarray::Dim<[usize; 4]>> {
     // 1) resize -> 640x640
     let mut resized = Mat::default();
     imgproc::resize(
         frame,
         &mut resized,
-        core::Size { width: 640, height: 640 },
+        core::Size { width, height },
         0.0,
         0.0,
         imgproc::INTER_LINEAR,
@@ -196,4 +197,17 @@ pub fn draw_bboxes(frame: &mut Mat, bboxes: &[BBox], labels: &[&str]) -> opencv:
     }
 
     Ok(())
+}
+
+pub fn iou(a: &Rect, b: &Rect) -> f32 {
+    let x1 = a.x.max(b.x);
+    let y1 = a.y.max(b.y);
+    let x2 = (a.x + a.width).min(b.x + b.width);
+    let y2 = (a.y + a.height).min(b.y + b.height);
+
+    let inter_area = ((x2 - x1).max(0) * (y2 - y1).max(0)) as f32;
+    let a_area = (a.width * a.height) as f32;
+    let b_area = (b.width * b.height) as f32;
+
+    inter_area / (a_area + b_area - inter_area)
 }

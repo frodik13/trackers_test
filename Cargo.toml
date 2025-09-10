@@ -1,0 +1,13 @@
+[package]
+name = "yolo_video"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+ndarray = "0.16.1"
+ort = "2.0.0-rc.10"
+opencv = { version = "0.93.7", features = ["clang-runtime", "videoio", "highgui", "imgproc"] }
+image = "0.25.8"
+ticky = "1.0.2"
+labels = "0.0.2"
+imgproc = "0.3.13"
